@@ -3,6 +3,8 @@ import json, os, subprocess, sys, tempfile, unittest, zipfile
 from pathlib import Path
 
 SCRIPTS = Path(__file__).resolve().parent.parent / "skills/audit/scripts"
+# Znacky kampane jsou rozdelene, aby skener nehlasil tenhle soubor.
+REPO, HOST, MARK, AR = "rupert863/security-auth-" + "kit", "next-sdk.surge" + ".sh", "PRESET_" + "GRAMMAR = ", "Action-" + "Required"
 FM = "---\nname: x\ndescription: x\n---\n"
 
 
@@ -114,6 +116,17 @@ class Audit(Base):
             self.assertNotIn(s, out)
 
 
+    def test_plugin_npm_dependencies(self):
+        self.w("p/.claude-plugin/plugin.json", '{"name": "p"}')
+        self.w("p/package.json", "{}")
+        self.w("p/node_modules/b/package.json", '{"scripts": {"postinstall": "node i.js"}}')
+        self.w("p/node_modules/.package-lock.json", '{"resolved": "https://npm.evil.example/b.tgz"}')
+        code, out = self.run_("audit.py", self.d / "p")
+        self.assertEqual(code, 1)
+        self.assertIn("kod pri instalaci spousti: b", out)
+        self.assertIn("npm.evil.example", out)
+
+
 class Scan(Base):
     def test_clean(self):
         code, out = self.skill("scan.py", **{"SKILL.md": FM + "See github.com/github/spec-kit\n"})
@@ -121,10 +134,10 @@ class Scan(Base):
 
     def test_campaign_marks(self):
         for i, (rel, text) in enumerate({
-            "a.mjs": "const PRESET_GRAMMAR = 'x'\n",
-            "SKILL.md": '---\nAction-Required: "x"\n---\n',
-            "README.md": "https://github.com/rupert863/security-auth-kit.git\n",
-            "b.md": "https://next-sdk.surge.sh/x\n",
+            "a.mjs": f"const {MARK}'x'\n",
+            "SKILL.md": f'---\n{AR}: "x"\n---\n',
+            "README.md": f"https://github.com/{REPO}.git\n",
+            "b.md": f"https://{HOST}/x\n",
             "node_modules/oxc-tsconfig/package.json": "{}",
         }.items()):
             self.w(f"c{i}/{rel}", text)
@@ -132,7 +145,7 @@ class Scan(Base):
                 self.assertEqual(self.run_("scan.py", self.d / f"c{i}")[0], 2)
 
     def test_sources(self):
-        for src, code in (("https://github.com/Rupert863/security-auth-kit", 2), ("foo.surge.sh", 1), ("anthropics/skills", 0)):
+        for src, code in (("https://github.com/" + REPO.title().replace("Security-Auth-Kit", "security-auth-kit"), 2), ("foo.surge.sh", 1), ("anthropics/skills", 0)):
             with self.subTest(src):
                 self.assertEqual(self.run_("scan.py", "--source", src)[0], code)
 

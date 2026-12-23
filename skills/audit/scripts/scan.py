@@ -33,7 +33,9 @@ BINARY = {".exe", ".dll", ".scr", ".msi", ".com", ".lnk", ".node", ".jar", ".hta
 findings = []      # (uroven, kde, co)
 incomplete = []
 # Totozne kopie vlastnich souboru (repo, cache pluginu) obsahuji seznam hrozeb; preskakuji se podle otisku, ne podle nazvu.
-OWN = {hashlib.sha256(p.read_bytes()).hexdigest() for p in BASE.rglob("*") if p.is_file() and "__pycache__" not in p.parts}
+PLUGIN = BASE.parent.parent if (BASE.parent.parent / ".claude-plugin/plugin.json").is_file() else BASE
+OWN = {hashlib.sha256(p.read_bytes()).hexdigest() for d in {BASE, PLUGIN / "tests", PLUGIN / ".claude-plugin"} for p in d.rglob("*")
+       if p.is_file() and "__pycache__" not in p.parts}
 
 
 def data_file(name):
@@ -60,6 +62,7 @@ def load():
     ioc["prefixes"] = tuple({r["helper_sha256_prefix"].lower() for r in github if len(r["helper_sha256_prefix"]) >= 8})
     ioc["host_re"] = re.compile(r"(?<![\w.-])(?:" + "|".join(re.escape(h) for h in sorted(ioc["hosts"], key=len, reverse=True)) + r")(?![\w-])", re.I)
     ioc["suffixes"] = {"." + ".".join(h.split(".")[-2:]) if h.count(".") > 1 else h for h in ioc["hosts"]}
+    ioc["kit"] = "-kit" if all(x.endswith("-kit") for x in ioc["repos"]) else ""   # rychly predfiltr
     ioc["owners"] = {x.split("/")[0] for x in ioc["repos"]}
     return ioc
 
@@ -121,7 +124,7 @@ def check_blob(ioc, where, rel, data):
     if any(x in lowtext for x in ioc["suffixes"]):
         for m in set(x.lower() for x in ioc["host_re"].findall(text)):
             add("KAMPAN", where, f"host kampane: {m}")
-    if not ioc["owners"].isdisjoint(re.split(r"[^\w.-]+", lowtext)):
+    if ioc["kit"] in lowtext and not ioc["owners"].isdisjoint(re.split(r"[^\w.-]+", lowtext)):
         for m in repos_in(text) & ioc["repos"]:
             add("KAMPAN", where, f"repozitar kampane: {m}")
     if binary:
@@ -473,13 +476,17 @@ def main():
                 print(f"Stav ulozen: {STATE}")
     for level in ("KAMPAN", "VAROVANI"):
         items = sorted({f for f in findings if f[0] == level}, key=lambda f: (f[2], f[1]))
-        hidden = 0
+        hidden = npm = 0
         if level == "VAROVANI" and not (o.all or o.paths):
             shown = [f for f in items if "/.claude/plugins/marketplaces/" not in f[1].replace("\\", "/")]
             hidden, items = len(items) - len(shown), shown
+            shown = [f for f in items if not re.search(r"/\.claude/plugins/cache/[^/]+/[^/]+/[^/]+/node_modules/", f[1].replace("\\", "/"))]
+            npm, items = len(items) - len(shown), shown
         print(f"\n== {level}: {len(items)}")
         if hidden:
             print(f"(+ {hidden} v katalozich ~/.claude/plugins/marketplaces, vetsinou nenainstalovane pluginy; vypise --all)")
+        if npm:
+            print(f"(+ {npm} v npm balicich nainstalovanych pluginu, bezne v knihovnach; vypise --all)")
         for _, where, what in items:
             print(f"- {what}\n    {where}")
     if incomplete:

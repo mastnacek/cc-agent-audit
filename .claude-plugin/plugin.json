@@ -1,6 +1,6 @@
 {
   "name": "cc-agent-audit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Bezpečnostní audit AI agenta: co skilly, pluginy, hooky a MCP servery umí instalovat, stahovat, odesílat a číst; plus kontrola kampaně LeaderboardCoup",
   "author": { "name": "mastnacek" },
   "repository": "https://github.com/mastnacek/cc-agent-audit",

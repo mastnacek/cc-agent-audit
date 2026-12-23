@@ -264,6 +264,32 @@ def tree(root):
     return out
 
 
+def plugin_name(folder):
+    d = read_json(folder / ".claude-plugin/plugin.json")
+    return ascii_safe(str(d.get("name") or folder.name)) if isinstance(d, dict) else folder.name
+
+
+def npm_packages(folder):
+    """Souhrn npm zavislosti pluginu: kolik, odkud a ktere spousti kod uz pri instalaci."""
+    nm, scripts, count = Path(folder) / "node_modules", [], 0
+    for p in [*nm.glob("*/package.json"), *nm.glob("@*/*/package.json")]:
+        count += 1
+        try:
+            s = json.loads(p.read_text("utf-8", "replace")).get("scripts") or {}
+        except (OSError, ValueError, AttributeError):
+            incomplete.append(f"{p}: nelze precist")
+            continue
+        if any(k in s for k in ("preinstall", "install", "postinstall")):
+            scripts.append(p.parent.relative_to(nm).as_posix())
+    out = [f"npm balicku stazenych s pluginem: {count}" + (f"; kod pri instalaci spousti: {', '.join(sorted(scripts))}" if scripts else "")]
+    lock = nm / ".package-lock.json"
+    if lock.is_file():
+        hosts = set(re.findall(r'"resolved":\s*"\w+(?:\+\w+)?://([^/"]+)', lock.read_text("utf-8", "replace"))) - {"registry.npmjs.org"}
+        if hosts:
+            out.append("! npm balicky z jineho zdroje nez registry.npmjs.org: " + ", ".join(sorted(hosts)))
+    return out
+
+
 def components(root, comps, seen):
     """Rozdeli strom na skilly (slozka se SKILL.md) a zbytek po pluginech / souborech."""
     root = Path(root).resolve()
@@ -293,12 +319,18 @@ def components(root, comps, seen):
             comps.append(c)
             dirs[:] = []
             continue
+        if "node_modules" in dirs and "package.json" in files:
+            # zavislosti pluginu shrn; obsah proveruje scan.py. Uvnitr skillu se ctou cele (vys).
+            dirs.remove("node_modules")
+            c = Component("npm", cur.name, cur)
+            c.notes += npm_packages(cur)
+            comps.append(c)
         rest += [cur / f for f in sorted(files)]
     groups = {}
     for p in rest:
         top = next((q for q in p.parents if q.is_relative_to(root) and (q / ".claude-plugin").is_dir()), None)
         if top:
-            groups.setdefault(("plugin", top.name, top), []).append(p)
+            groups.setdefault(("plugin", plugin_name(top), top), []).append(p)
         elif p.suffix.lower() in CODE | {".md", ".mdc"} or p.name in ("hooks.json", ".mcp.json"):
             groups.setdefault(("soubor", p.stem, p), []).append(p)
     for (kind, name, where), files in groups.items():
@@ -350,6 +382,8 @@ def installed_plugins(comps, seen):
             listed = tree(base / src)
         c.where = f"{base} (z katalogu, instalacni slozka chybi)"
         add_files(c, base, listed)
+        for v in sorted((HOME / ".claude/plugins/cache" / market / name).glob("*/node_modules")):
+            c.notes += npm_packages(v.parent)
         comps.append(c)
 
 

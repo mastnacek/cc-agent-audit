@@ -1,0 +1,12 @@
+{
+  "name": "cc-agent-audit",
+  "description": "Bezpečnostní audit AI agenta pro Claude Code",
+  "owner": { "name": "mastnacek" },
+  "plugins": [
+    {
+      "name": "cc-agent-audit",
+      "source": "./",
+      "description": "Bezpečnostní audit skillů, pluginů, hooků, MCP serverů a oprávnění"
+    }
+  ]
+}
